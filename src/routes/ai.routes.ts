@@ -1,0 +1,29 @@
+import { Router } from 'express';
+import { body } from 'express-validator';
+import { aiSearch, priceCheck, generatePropertyDescription, neighborhoodInsight, recommendAreas } from '../controllers/ai.controller';
+import { protect, optionalAuth } from '../middleware/auth.middleware';
+import { aiRateLimiter } from '../middleware/rateLimit.middleware';
+
+const router = Router();
+
+router.post('/search', optionalAuth, aiRateLimiter, aiSearch);
+
+router.post(
+    '/price-check',
+    optionalAuth,
+    aiRateLimiter,
+    [
+        body('area', 'Area is required').not().isEmpty(),
+        body('city', 'City is required').not().isEmpty(),
+        body('propertyType', 'Property type is required').not().isEmpty(),
+        body('price', 'Price is required and must be a number').isNumeric(),
+        body('listingType', 'Valid listing type is required').isIn(['rent', 'sale', 'shortlet']),
+    ],
+    priceCheck
+);
+
+router.post('/generate-description', protect, aiRateLimiter, generatePropertyDescription);
+router.get('/neighborhood/:area/:city', optionalAuth, neighborhoodInsight);
+router.post('/recommend', optionalAuth, aiRateLimiter, recommendAreas);
+
+export default router;
