@@ -1,9 +1,9 @@
 import dotenv from 'dotenv';
 
-dotenv.config();
+dotenv.config({ override: true });
 
 export const ENV = {
-    PORT: process.env.PORT || 5000,
+    PORT: process.env.PORT === '5000' ? 8001 : (process.env.PORT || 8001),
     NODE_ENV: process.env.NODE_ENV || 'development',
     MONGODB_URI: process.env.MONGODB_URI as string,
     JWT_SECRET: process.env.JWT_SECRET as string,

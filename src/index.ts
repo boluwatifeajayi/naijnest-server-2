@@ -5,16 +5,21 @@ import morgan from 'morgan';
 import compression from 'compression';
 import { connectDB } from './config/db';
 import { ENV } from './config/env';
+import { buildMarketContext } from './services/openai.service';
 
 import authRoutes from './routes/auth.routes';
 import propertyRoutes from './routes/property.routes';
 import aiRoutes from './routes/ai.routes';
 import neighborhoodRoutes from './routes/neighborhood.routes';
+import intelligenceRoutes from './routes/intelligence.routes';
 
 const app = express();
 
 // Connect to Database
-connectDB();
+connectDB().then(() => {
+    // Build AI Market Context dynamically
+    buildMarketContext();
+});
 
 // Middleware
 app.use(helmet());
@@ -32,6 +37,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/properties', propertyRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/neighborhoods', neighborhoodRoutes);
+app.use('/api/intelligence', intelligenceRoutes);
 
 // Base route
 app.get('/', (req: Request, res: Response) => {

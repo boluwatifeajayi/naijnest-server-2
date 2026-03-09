@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { body } from 'express-validator';
-import { aiSearch, priceCheck, generatePropertyDescription, neighborhoodInsight, recommendAreas } from '../controllers/ai.controller';
+import { aiSearch, priceCheck, generatePropertyDescription, neighborhoodInsight, recommendAreas, listingPriceInsight, propertyAnalysis } from '../controllers/ai.controller';
 import { protect, optionalAuth } from '../middleware/auth.middleware';
 import { aiRateLimiter } from '../middleware/rateLimit.middleware';
 
@@ -25,5 +25,7 @@ router.post(
 router.post('/generate-description', protect, aiRateLimiter, generatePropertyDescription);
 router.get('/neighborhood/:area/:city', optionalAuth, neighborhoodInsight);
 router.post('/recommend', optionalAuth, aiRateLimiter, recommendAreas);
+router.post('/listing-insight', optionalAuth, aiRateLimiter, listingPriceInsight);
+router.get('/property-analysis/:id', optionalAuth, aiRateLimiter, propertyAnalysis);
 
 export default router;

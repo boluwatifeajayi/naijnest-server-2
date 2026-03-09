@@ -6,59 +6,51 @@ const openai = new OpenAI({
     apiKey: ENV.OPENAI_API_KEY,
 });
 
-const NIGERIA_MARKET_CONTEXT_2026 = `
-NIGERIA REAL ESTATE MARKET INTELLIGENCE (2026):
+import { AreaIntelligence } from '../models/AreaIntelligence';
+import { Neighborhood } from '../models/Neighborhood';
 
-MACROECONOMIC CONTEXT:
-- Construction costs spiked 50% in late 2025 triggering 
-  a "Rent Reset" — rents rising 12-18% YoY in Lagos, 
-  18-35% in Abuja satellite towns
-- Lagos captures 73.2% of all national property searches
-- Average 2-bed in Lagos: ~₦595,000/month vs ₦460,000 national avg
-- Properties with solar-hybrid power command 15-40% rental premium
-- Tenants prioritize: uninterrupted power > luxury finishes
+let NIGERIA_MARKET_CONTEXT_LATEST = '';
 
-TOTAL COST REALITY (always factor in):
-- Agency Fee: 10% of annual rent
-- Legal/Agreement Fee: 5-10% of annual rent  
-- Caution Deposit: 5-10% of annual rent
-- Service Charge: ₦300K - ₦3.5M/year in estates
-- Inspection Fee: ₦10,000 - ₦20,000 per viewing
-- Total upfront cost is typically 125-135% of advertised annual rent
+export const buildMarketContext = async () => {
+    try {
+        const areas = await AreaIntelligence.find().lean();
+        const neighborhoods = await Neighborhood.find().lean();
 
-VACANCY RATES:
-- Prime districts (Lekki, VI, Maitama, Wuse 2): 3-8%
-- Poorly connected outer areas: 10-18%
+        let context = `NIGERIA REAL ESTATE MARKET INTELLIGENCE (${new Date().getFullYear()}):\n\n`;
+        context += `MACROECONOMIC CONTEXT:\n`;
+        context += `- Properties with solar-hybrid power command rental premiums.\n`;
+        context += `- Tenants prioritize: uninterrupted power > luxury finishes.\n`;
+        context += `- Total upfront cost is typically 125-135% of advertised annual rent (Agency 10%, Legal 5-10%, Caution 5-10%, Service Charge).\n\n`;
 
-LAGOS PRICE BENCHMARKS (Annual Rent 2026):
-- Banana Island: 1bed ₦12M | 2bed ₦25M | 3bed ₦60M
-- Ikoyi: 1bed ₦4.8M | 2bed ₦14.4M | 3bed ₦22M
-- Victoria Island: 1bed ₦4.8M | 2bed ₦10.8M | 3bed ₦18M
-- Lekki Phase 1: 1bed ₦3.3M | 2bed ₦6.3M | 3bed ₦12M
-- Ikeja GRA: 1bed ₦2.5M | 2bed ₦5M | 3bed ₦8M
-- Gbagada: 1bed ₦1.2M | 2bed ₦2M | 3bed ₦5M
-- Yaba: 1bed ₦1M | 2bed ₦1.8M | 3bed ₦2.5M
-- Surulere: 1bed ₦1M | 2bed ₦1.5M | 3bed ₦2.2M
-- Ajah: 1bed ₦1.5M | 2bed ₦2.5M | 3bed ₦4M
+        context += `PRICE BENCHMARKS (Annual Rent):\n`;
 
-ABUJA PRICE BENCHMARKS (Annual Rent 2026):
-- Maitama: 1bed ₦9M | 2bed ₦16M | 3bed ₦17.14M
-- Asokoro: 1bed ₦9M | 2bed ₦15M | 3bed ₦11.2M
-- Wuse 2: 1bed ₦8M | 2bed ₦15M | 3bed ₦11.99M
-- Guzape: 1bed ₦6M | 2bed ₦8.5M | 3bed ₦9.77M
-- Jabi: 1bed ₦3.3M | 2bed ₦8M | 3bed ₦14M
-- Wuye: 1bed ₦2.2M | 2bed ₦4M | 3bed ₦6.79M
-- Gwarinpa: 1bed ₦1.5M | 2bed ₦4.4M | 3bed ₦7M
-- Garki: 1bed ₦1.8M | 2bed ₦3.5M | 3bed ₦5.73M
-- Lugbe: 1bed ₦1.2M | 2bed ₦3.8M | 3bed ₦5M
+        const nByCity: Record<string, any[]> = {};
+        neighborhoods.forEach(n => {
+            if (!nByCity[n.city]) nByCity[n.city] = [];
+            nByCity[n.city].push(n);
+        });
 
-INVESTMENT SIGNALS:
-- Strongest appreciation zones: Lugbe (30% YoY), 
-  Guzape (20%), Wuye (15%), Lekki Phase 1 (13%)
-- Best short-let ROI: Wuse 2 Abuja, Victoria Island Lagos
-- Best family value: Gwarinpa, Gbagada, Ajah
-- Best for tech workers: Yaba (50% appreciation in 5 years)
-`;
+        for (const city of Object.keys(nByCity)) {
+            context += `\n${city.toUpperCase()}:\n`;
+            nByCity[city].forEach(n => {
+                context += `- ${n.name}: 1bed ₦${(n.avgRent1bed / 1000000).toFixed(1)}M | 2bed ₦${(n.avgRent2bed / 1000000).toFixed(1)}M | 3bed ₦${(n.avgRent3bed / 1000000).toFixed(1)}M\n`;
+            });
+        }
+
+        context += `\nINVESTMENT SIGNALS (Appreciation & Yield):\n`;
+        areas.forEach(a => {
+            if (a.investment) {
+                context += `- ${a.name} (${a.city}): ${a.investment.yoyAppreciationMin}% YoY | Yield: ${a.investment.rentalYieldAvg}%\n`;
+            }
+        });
+
+        NIGERIA_MARKET_CONTEXT_LATEST = context;
+        console.log('[OpenAI Service] Generated dynamic market context from DB.');
+    } catch (err) {
+        console.error('[OpenAI Service] Failed to build context, using fallback', err);
+        NIGERIA_MARKET_CONTEXT_LATEST = 'NIGERIA REAL ESTATE MARKET INTELLIGENCE. Use provided properties data to answer accurately.';
+    }
+};
 
 export interface PriceFairnessResult {
     verdict: 'great_deal' | 'fair' | 'slightly_high' | 'overpriced';
@@ -93,7 +85,7 @@ export const parseSearchQuery = async (query: string): Promise<SearchFilters> =>
         messages: [
             {
                 role: 'system',
-                content: `${NIGERIA_MARKET_CONTEXT_2026}\n\nYou are a Nigerian real estate search parser. Extract search intent and return ONLY a valid JSON object, no markdown, no explanation:
+                content: `${NIGERIA_MARKET_CONTEXT_LATEST}\n\nYou are a Nigerian real estate search parser. Extract search intent and return ONLY a valid JSON object, no markdown, no explanation:
 {
   "listingType": "rent"|"sale"|"shortlet"|null,
   "propertyType": "flat"|"duplex"|"bungalow"|"land"|"commercial"|"selfcon"|null,
@@ -123,7 +115,7 @@ export const checkPriceFairness = async (propertyData: any, marketData: any): Pr
         messages: [
             {
                 role: 'system',
-                content: `${NIGERIA_MARKET_CONTEXT_2026}\n\nYou are a Nigerian real estate pricing expert with deep knowledge of Lagos and Abuja markets. Given property details and local market averages, assess if the price is fair. Account for naira inflation, area demand, and amenities. Return ONLY valid JSON:
+                content: `${NIGERIA_MARKET_CONTEXT_LATEST}\n\nYou are a Nigerian real estate pricing expert with deep knowledge of Lagos and Abuja markets. Given property details and local market averages, assess if the price is fair. Account for naira inflation, area demand, and amenities. Return ONLY valid JSON:
 {
   "verdict": "great_deal"|"fair"|"slightly_high"|"overpriced",
   "score": number, // 0-100, higher = better deal
@@ -160,7 +152,7 @@ export const generateDescription = async (details: any): Promise<string> => {
         messages: [
             {
                 role: 'system',
-                content: `${NIGERIA_MARKET_CONTEXT_2026}\n\nYou are a professional Nigerian real estate copywriter. Write a compelling, honest property listing description in 120-150 words. Highlight lifestyle benefits. Mention the neighborhood appeal. Be warm but factual. Do not use generic filler phrases. Give me just the generated text without any quotes or JSON.`,
+                content: `${NIGERIA_MARKET_CONTEXT_LATEST}\n\nYou are a professional Nigerian real estate copywriter. Write a compelling, honest property listing description in 120-150 words. Highlight lifestyle benefits. Mention the neighborhood appeal. Be warm but factual. Do not use generic filler phrases. Give me just the generated text without any quotes or JSON.`,
             },
             { role: 'user', content: `Details: ${JSON.stringify(details)}` },
         ],
@@ -175,7 +167,7 @@ export const getNeighborhoodInsight = async (area: string, city: string, data: a
         messages: [
             {
                 role: 'system',
-                content: `${NIGERIA_MARKET_CONTEXT_2026}\n\nYou are a Lagos/Abuja local expert. Write an honest 80-100 word neighborhood summary. Cover: daily vibe, traffic reality, safety feel, who typically lives there, and one reason to love it + one honest downside. Be real — not a tourism brochure. Give me just the text.`,
+                content: `${NIGERIA_MARKET_CONTEXT_LATEST}\n\nYou are a Lagos/Abuja local expert. Write an honest 80-100 word neighborhood summary. Cover: daily vibe, traffic reality, safety feel, who typically lives there, and one reason to love it + one honest downside. Be real — not a tourism brochure. Give me just the text.`,
             },
             { role: 'user', content: `Area: ${area}, City: ${city}, Data: ${JSON.stringify(data)}` },
         ],
@@ -201,7 +193,7 @@ export const getSmartRecommendations = async (
         messages: [
             {
                 role: 'system',
-                content: `${NIGERIA_MARKET_CONTEXT_2026}\n\nYou are a Nigerian real estate advisor with deep 2026 market knowledge. Given the user's profile and the neighborhood data provided, recommend the top 3 areas that best match their needs.
+                content: `${NIGERIA_MARKET_CONTEXT_LATEST}\n\nYou are a Nigerian real estate advisor with deep 2026 market knowledge. Given the user's profile and the neighborhood data provided, recommend the top 3 areas that best match their needs.
 
 For each recommendation return:
 {
@@ -224,4 +216,125 @@ Return ONLY a JSON object containing an array called "recommendations" of 3 reco
     const responseContent = completion.choices[0].message.content;
     const parsed = JSON.parse(responseContent || '{"recommendations": []}');
     return parsed.recommendations || [];
+};
+
+export const getIntelligenceAnswer = async (
+    question: string,
+    relevantAreas: any[]
+): Promise<string> => {
+    const completion = await openai.chat.completions.create({
+        model: 'gpt-4o',
+        messages: [
+            {
+                role: 'system',
+                content: `You are NaijaNest AI — Nigeria's most knowledgeable property intelligence assistant. You have access to comprehensive 2026 market data for Lagos and Abuja neighborhoods including exact rent prices, running costs, commute times, safety scores, lifestyle ratings, and investment yields.
+
+CRITICAL RULES:
+- Always cite specific naira figures from the data
+- Be honest about downsides, not just positives
+- Mention hidden costs when relevant
+- Compare areas when the question invites it
+- Keep responses concise but data-rich
+- Never recommend an area you don't have data for
+- If asked about salary sufficiency, calculate it properly
+
+RESPONSE FORMAT:
+- Lead with the direct answer
+- Follow with supporting data points
+- End with one honest caveat or tip`
+            },
+            {
+                role: 'user',
+                content: `Question: ${question}\n\nArea Data: ${JSON.stringify(relevantAreas)}`
+            }
+        ],
+    });
+
+    return completion.choices[0].message.content || '';
+};
+
+export interface ListingPriceInsightResult {
+    verdict: 'competitive' | 'fair' | 'above_average' | 'premium';
+    insight: string;
+    suggestedRange: { min: number; max: number };
+    marketComparison: string;
+    tip: string;
+}
+
+export const getListingPriceInsight = async (
+    propertyData: {
+        listingType: string;
+        propertyType: string;
+        city: string;
+        area: string;
+        bedrooms: number;
+        bathrooms: number;
+        price: number;
+    },
+    neighborhoodData: any
+): Promise<ListingPriceInsightResult> => {
+    const completion = await openai.chat.completions.create({
+        model: 'gpt-4o',
+        response_format: { type: 'json_object' },
+        messages: [
+            {
+                role: 'system',
+                content: `${NIGERIA_MARKET_CONTEXT_LATEST}\n\nYou are a Nigerian real estate pricing advisor helping a LANDLORD or SELLER set the right price for their property listing. Given the property details and neighborhood market data, assess whether their asking price is competitive. Return ONLY valid JSON:
+{
+  "verdict": "competitive"|"fair"|"above_average"|"premium",
+  "insight": "string", // 2-3 sentences about how this price compares to the current market in this specific area. Be specific with naira figures.
+  "suggestedRange": { "min": number, "max": number }, // suggested annual rent or sale price range for this type of property in this area
+  "marketComparison": "string", // one sentence comparing to average e.g. "15% below the ₦2.5M average for 2-bed flats in Yaba"
+  "tip": "string" // one actionable tip to maximize inquiries or sale speed
+}
+Be honest and use real 2026 Nigerian market data. All prices in Naira.`
+            },
+            {
+                role: 'user',
+                content: `Property to list: ${JSON.stringify(propertyData)}\nNeighborhood market data: ${JSON.stringify(neighborhoodData)}`
+            }
+        ],
+    });
+
+    const responseContent = completion.choices[0].message.content;
+    return JSON.parse(responseContent || '{}');
+};
+
+export interface PropertyAnalysisResult {
+    investmentPotential: string;
+    lifestyleMatch: string;
+    pricingVerdict: string;
+    areaHighlights: string;
+    hiddenCosts: string;
+}
+
+export const getPropertyAnalysis = async (
+    propertyData: any,
+    neighborhoodData: any
+): Promise<PropertyAnalysisResult> => {
+    const completion = await openai.chat.completions.create({
+        model: 'gpt-4o',
+        response_format: { type: 'json_object' },
+        messages: [
+            {
+                role: 'system',
+                content: `${NIGERIA_MARKET_CONTEXT_LATEST}\n\nYou are NaijaNest AI — Nigeria's smartest property advisor. A potential tenant/buyer is viewing a property listing. Provide a comprehensive AI analysis to help them make an informed decision. Return ONLY valid JSON:
+{
+  "investmentPotential": "string", // 2-3 sentences about appreciation rate, rental yield, or resale value for properties in this area. Cite specific percentages and naira figures from the data.
+  "lifestyleMatch": "string", // 2-3 sentences about who this property suits (young professionals, families, etc.), walkability, nearby amenities, commute reality. Be honest about traffic.
+  "pricingVerdict": "string", // 2-3 sentences about whether this price is fair, above, or below market for this area. Compare to the neighborhood averages.
+  "areaHighlights": "string", // 2 sentences about what makes this area special or worth considering. Mention safety, vibe, and community.
+  "hiddenCosts": "string" // 1-2 sentences about costs the tenant/buyer should budget for beyond the listed price (agency fees, legal fees, caution deposit, service charge, diesel/fuel costs etc.) Give real naira estimates.
+}
+Be data-driven, honest, and specific. Mention real figures. Do NOT be generic.`
+            },
+            {
+                role: 'user',
+                content: `Property: ${JSON.stringify(propertyData)}\nNeighborhood data: ${JSON.stringify(neighborhoodData)}`
+            }
+        ],
+    });
+
+    const responseContent = completion.choices[0].message.content;
+    return JSON.parse(responseContent || '{}');
 };

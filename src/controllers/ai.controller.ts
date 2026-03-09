@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
 import { apiResponse } from '../utils/apiResponse';
-import { parseSearchQuery, checkPriceFairness, generateDescription, getNeighborhoodInsight } from '../services/openai.service';
+import { parseSearchQuery, checkPriceFairness, generateDescription, getNeighborhoodInsight, getListingPriceInsight, getPropertyAnalysis } from '../services/openai.service';
 import { buildPropertyQuery } from '../utils/queryBuilder';
 import { Property } from '../models/Property';
 import { Neighborhood } from '../models/Neighborhood';
@@ -136,7 +136,7 @@ export const neighborhoodInsight = asyncHandler(async (req: Request, res: Respon
         return apiResponse({ res, status: 404, success: false, message: 'Neighborhood not found in our database' });
     }
 
-    if (neighborhood.aiSummary && neighborhood.aiSummary.trim() !== '') {
+    if (neighborhood.aiSummary && neighborhood.aiSummary.length > 50) {
         return apiResponse({ res, data: { neighborhood } });
     }
 
@@ -149,8 +149,11 @@ export const neighborhoodInsight = asyncHandler(async (req: Request, res: Respon
 
     const aiSummary = await getNeighborhoodInsight(area, city, insightData);
 
+    await Neighborhood.updateOne(
+        { _id: neighborhood._id },
+        { $set: { aiSummary } }
+    );
     neighborhood.aiSummary = aiSummary;
-    await neighborhood.save();
 
     apiResponse({ res, message: 'Neighborhood insight generated', data: { neighborhood } });
 });
@@ -177,7 +180,7 @@ export const recommendAreas = asyncHandler(async (req: Request, res: Response) =
             city: new RegExp(`^${city}$`, 'i'),
             area: new RegExp(`^${rec.area}$`, 'i'),
             price: { $lte: budget * 1.3 } // Fetch properties slightly above budget to show reality
-        }).limit(3);
+        }).limit(3).populate('agentId', 'fullName phone avatar');
         rec.matchingProperties = properties;
     }
 
@@ -185,5 +188,63 @@ export const recommendAreas = asyncHandler(async (req: Request, res: Response) =
         res,
         message: 'Recommendations generated successfully',
         data: recommendations
+    });
+});
+
+export const listingPriceInsight = asyncHandler(async (req: Request, res: Response) => {
+    const { listingType, propertyType, city, area, bedrooms, bathrooms, price } = req.body;
+
+    if (!city || !price) {
+        return apiResponse({ res, status: 400, success: false, message: 'City and price are required' });
+    }
+
+    const neighborhood = await Neighborhood.findOne({
+        city: new RegExp(`^${city}$`, 'i'),
+        name: new RegExp(`^${area}$`, 'i')
+    });
+
+    const propertyData = { listingType, propertyType, city, area: area || city, bedrooms, bathrooms, price: Number(price) };
+    const result = await getListingPriceInsight(propertyData, neighborhood?.toObject() || {});
+
+    apiResponse({
+        res,
+        message: 'Listing price insight generated',
+        data: result
+    });
+});
+
+export const propertyAnalysis = asyncHandler(async (req: Request, res: Response) => {
+    const { id } = req.params;
+
+    const property = await Property.findById(id).populate('agentId', 'fullName phone avatar');
+    if (!property) {
+        return apiResponse({ res, status: 404, success: false, message: 'Property not found' });
+    }
+
+    const neighborhood = await Neighborhood.findOne({
+        city: new RegExp(`^${property.city}$`, 'i'),
+        name: new RegExp(`^${property.area}$`, 'i')
+    });
+
+    const propertyData = {
+        title: property.title,
+        area: property.area,
+        city: property.city,
+        type: property.type,
+        bedrooms: property.bedrooms,
+        bathrooms: property.bathrooms,
+        price: property.price,
+        listingType: property.listingType,
+        amenities: property.amenities,
+        aiFairnessVerdict: property.aiFairnessVerdict,
+        description: property.description?.substring(0, 200)
+    };
+
+    const result = await getPropertyAnalysis(propertyData, neighborhood?.toObject() || {});
+
+    apiResponse({
+        res,
+        message: 'Property AI analysis generated',
+        data: result
     });
 });
