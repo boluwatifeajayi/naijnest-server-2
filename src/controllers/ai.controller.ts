@@ -3,6 +3,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { apiResponse } from '../utils/apiResponse';
 import { parseSearchQuery, checkPriceFairness, generateDescription, getNeighborhoodInsight, getListingPriceInsight, getPropertyAnalysis } from '../services/openai.service';
 import { buildPropertyQuery } from '../utils/queryBuilder';
+import { exactMatch } from '../utils/exactMatch';
 import { Property } from '../models/Property';
 import { Neighborhood } from '../models/Neighborhood';
 import { SearchLog } from '../models/SearchLog';
@@ -21,7 +22,7 @@ export const aiSearch = asyncHandler(async (req: Request, res: Response) => {
 
     const parsedFilters = await parseSearchQuery(query);
     const mongooseQuery = buildPropertyQuery(parsedFilters);
-    mongooseQuery.city = new RegExp(`^${city}$`, 'i');
+    mongooseQuery.city = exactMatch(city);
 
     // ROUND 1: Strict Match
     let results = await Property.find(mongooseQuery).limit(12).sort({ createdAt: -1 }).populate('agentId', 'fullName phone avatar');
@@ -35,19 +36,19 @@ export const aiSearch = asyncHandler(async (req: Request, res: Response) => {
     let relaxedFilters = { ...parsedFilters }
     if (relaxedFilters.maxPrice) relaxedFilters.maxPrice = Math.round(relaxedFilters.maxPrice * 1.4)
     let relaxedQuery = buildPropertyQuery(relaxedFilters, {}, true)
-    relaxedQuery.city = new RegExp(`^${city}$`, 'i');
+    relaxedQuery.city = exactMatch(city);
 
     results = await Property.find(relaxedQuery).limit(12).sort({ createdAt: -1 }).populate('agentId', 'fullName phone avatar');
     if (results.length > 0) {
         await SearchLog.create({ userId: req.user?.id, rawQuery: query, parsedFilters, resultsCount: results.length });
-        return apiResponse({ res, message: 'Fell back to relaxed price', data: { parsedFilters, results, total: results.length, fallback: true, fallbackMessage: `No exact matches for your budget. Showing similar properties up to ${formatNaira(relaxedFilters.maxPrice!)}.`, fallbackType: 'price_relaxed' } });
+        return apiResponse({ res, message: 'Fell back to relaxed price', data: { parsedFilters, results, total: results.length, fallback: true, fallbackMessage: relaxedFilters.maxPrice ? `No exact matches for your budget. Showing similar properties up to ${formatNaira(relaxedFilters.maxPrice)}.` : 'No exact matches. Showing similar properties.', fallbackType: 'price_relaxed' } });
     }
 
     // ROUND 3: Drop area filter, keep city
     relaxedFilters = { ...parsedFilters, area: null }
     if (relaxedFilters.maxPrice) relaxedFilters.maxPrice = Math.round(relaxedFilters.maxPrice * 1.4)
     let cityQuery = buildPropertyQuery(relaxedFilters, {}, true)
-    cityQuery.city = new RegExp(`^${city}$`, 'i');
+    cityQuery.city = exactMatch(city);
     results = await Property.find(cityQuery).limit(12).sort({ createdAt: -1 }).populate('agentId', 'fullName phone avatar');
     if (results.length > 0) {
         await SearchLog.create({ userId: req.user?.id, rawQuery: query, parsedFilters, resultsCount: results.length });
@@ -62,7 +63,7 @@ export const aiSearch = asyncHandler(async (req: Request, res: Response) => {
         maxPrice: parsedFilters.maxPrice ? Math.round(parsedFilters.maxPrice * 2) : null
     }
     let broadQuery = buildPropertyQuery(relaxedFilters, {}, true)
-    broadQuery.city = new RegExp(`^${city}$`, 'i');
+    broadQuery.city = exactMatch(city);
     results = await Property.find(broadQuery).limit(12).sort({ createdAt: -1 }).populate('agentId', 'fullName phone avatar');
     if (results.length > 0) {
         await SearchLog.create({ userId: req.user?.id, rawQuery: query, parsedFilters, resultsCount: results.length });
@@ -70,7 +71,7 @@ export const aiSearch = asyncHandler(async (req: Request, res: Response) => {
     }
 
     // ROUND 5: Return latest properties in the system as last resort
-    const latestProperties = await Property.find({ available: true, city: new RegExp(`^${city}$`, 'i') }).limit(12).sort({ createdAt: -1 }).populate('agentId', 'fullName phone avatar');
+    const latestProperties = await Property.find({ available: true, city: exactMatch(city) }).limit(12).sort({ createdAt: -1 }).populate('agentId', 'fullName phone avatar');
     await SearchLog.create({ userId: req.user?.id, rawQuery: query, parsedFilters, resultsCount: latestProperties.length });
 
     return apiResponse({ res, message: 'Fell back to last resort latest properties', data: { parsedFilters, results: latestProperties, total: latestProperties.length, fallback: true, fallbackMessage: "We couldn't find exact matches. Browse our latest listings below.", fallbackType: 'latest_listings' } });
@@ -80,7 +81,7 @@ export const priceCheck = asyncHandler(async (req: Request, res: Response) => {
     const { area, city, propertyType, bedrooms, price, listingType, description } = req.body;
 
     let marketData: any = {};
-    const neighborhood = await Neighborhood.findOne({ city: new RegExp(`^${city}$`, 'i'), name: new RegExp(`^${area}$`, 'i') });
+    const neighborhood = await Neighborhood.findOne({ city: exactMatch(city), name: exactMatch(area) });
 
     if (neighborhood) {
         marketData = neighborhood.toObject();
@@ -130,7 +131,7 @@ export const neighborhoodInsight = asyncHandler(async (req: Request, res: Respon
     const area = req.params.area as string;
     const city = req.params.city as string;
 
-    let neighborhood = await Neighborhood.findOne({ city: new RegExp(`^${city}$`, 'i'), name: new RegExp(`^${area}$`, 'i') });
+    let neighborhood = await Neighborhood.findOne({ city: exactMatch(city), name: exactMatch(area) });
 
     if (!neighborhood) {
         return apiResponse({ res, status: 404, success: false, message: 'Neighborhood not found in our database' });
@@ -166,7 +167,7 @@ export const recommendAreas = asyncHandler(async (req: Request, res: Response) =
     }
 
     // Pass the rich metadata into OpenAI
-    const neighborhoods = await Neighborhood.find({ city: new RegExp(`^${city}$`, 'i') }).select('-__v -createdAt -updatedAt -imageUrl');
+    const neighborhoods = await Neighborhood.find({ city: exactMatch(city) }).select('-__v -createdAt -updatedAt -imageUrl');
 
     const userProfile = { budget, listingType, bedrooms, city, priorities, workLocation };
 
@@ -177,8 +178,8 @@ export const recommendAreas = asyncHandler(async (req: Request, res: Response) =
     // Resolve listings for the recommended areas
     for (let rec of recommendations) {
         const properties = await Property.find({
-            city: new RegExp(`^${city}$`, 'i'),
-            area: new RegExp(`^${rec.area}$`, 'i'),
+            city: exactMatch(city),
+            area: exactMatch(rec.area),
             price: { $lte: budget * 1.3 } // Fetch properties slightly above budget to show reality
         }).limit(3).populate('agentId', 'fullName phone avatar');
         rec.matchingProperties = properties;
@@ -199,8 +200,8 @@ export const listingPriceInsight = asyncHandler(async (req: Request, res: Respon
     }
 
     const neighborhood = await Neighborhood.findOne({
-        city: new RegExp(`^${city}$`, 'i'),
-        name: new RegExp(`^${area}$`, 'i')
+        city: exactMatch(city),
+        name: exactMatch(area)
     });
 
     const propertyData = { listingType, propertyType, city, area: area || city, bedrooms, bathrooms, price: Number(price) };
@@ -222,8 +223,8 @@ export const propertyAnalysis = asyncHandler(async (req: Request, res: Response)
     }
 
     const neighborhood = await Neighborhood.findOne({
-        city: new RegExp(`^${property.city}$`, 'i'),
-        name: new RegExp(`^${property.area}$`, 'i')
+        city: exactMatch(property.city),
+        name: exactMatch(property.area)
     });
 
     const propertyData = {

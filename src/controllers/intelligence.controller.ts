@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { AreaIntelligence } from '../models/AreaIntelligence';
 import { Neighborhood } from '../models/Neighborhood';
+import { escapeRegex, exactMatch } from '../utils/exactMatch';
 
 // GET /api/intelligence/areas
 export const getAreas = async (req: Request, res: Response) => {
@@ -28,8 +29,6 @@ export const getAreaDetail = async (req: Request, res: Response) => {
         const decodedName = decodeURIComponent(name);
 
         // Escape special regex characters in the name (like parentheses in "Ikeja (non-GRA)")
-        const escapeRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
         const qName = `^${escapeRegex(decodedName)}$`;
         const qCity = `^${escapeRegex(city)}$`;
 
@@ -155,8 +154,8 @@ export const getTrueCost = async (req: Request, res: Response) => {
         }
 
         const area = await AreaIntelligence.findOne({
-            name: { $regex: new RegExp(`^${areaName}$`, 'i') },
-            city: { $regex: new RegExp(`^${city}$`, 'i') }
+            name: { $regex: exactMatch(areaName) },
+            city: { $regex: exactMatch(city) }
         });
 
         if (!area) {
@@ -166,11 +165,11 @@ export const getTrueCost = async (req: Request, res: Response) => {
         // Get rent data from Neighborhood
         const lookupName = areaName.includes('/') ? areaName.split('/')[0].trim() : areaName;
         const nb = await Neighborhood.findOne({
-            name: { $regex: new RegExp(`^${lookupName}$`, 'i') },
-            city: { $regex: new RegExp(`^${city}$`, 'i') }
+            name: { $regex: exactMatch(lookupName) },
+            city: { $regex: exactMatch(city) }
         }) || await Neighborhood.findOne({
-            name: { $regex: new RegExp(`^${areaName}$`, 'i') },
-            city: { $regex: new RegExp(`^${city}$`, 'i') }
+            name: { $regex: exactMatch(areaName) },
+            city: { $regex: exactMatch(city) }
         });
 
         const beds = bedrooms || 2;
@@ -280,8 +279,8 @@ export const compareAreas = async (req: Request, res: Response) => {
         }
 
         const [doc1, doc2] = await Promise.all([
-            AreaIntelligence.findOne({ name: { $regex: new RegExp(`^${area1.name}$`, 'i') }, city: { $regex: new RegExp(`^${area1.city}$`, 'i') } }),
-            AreaIntelligence.findOne({ name: { $regex: new RegExp(`^${area2.name}$`, 'i') }, city: { $regex: new RegExp(`^${area2.city}$`, 'i') } }),
+            AreaIntelligence.findOne({ name: { $regex: exactMatch(area1.name) }, city: { $regex: exactMatch(area1.city) } }),
+            AreaIntelligence.findOne({ name: { $regex: exactMatch(area2.name) }, city: { $regex: exactMatch(area2.city) } }),
         ]);
 
         if (!doc1 || !doc2) {
@@ -290,8 +289,8 @@ export const compareAreas = async (req: Request, res: Response) => {
 
         // Get rent data
         const [nb1, nb2] = await Promise.all([
-            Neighborhood.findOne({ name: { $regex: new RegExp(`^${area1.name}$`, 'i') }, city: { $regex: new RegExp(`^${area1.city}$`, 'i') } }),
-            Neighborhood.findOne({ name: { $regex: new RegExp(`^${area2.name}$`, 'i') }, city: { $regex: new RegExp(`^${area2.city}$`, 'i') } }),
+            Neighborhood.findOne({ name: { $regex: exactMatch(area1.name) }, city: { $regex: exactMatch(area1.city) } }),
+            Neighborhood.findOne({ name: { $regex: exactMatch(area2.name) }, city: { $regex: exactMatch(area2.city) } }),
         ]);
 
         res.json({
