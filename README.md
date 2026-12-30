@@ -60,8 +60,15 @@ The application is structured around a service-oriented architecture where raw d
    NODE_ENV=development
    MONGODB_URI=your_mongodb_connection_string
    JWT_SECRET=your_jwt_secret_key
+   JWT_REFRESH_SECRET=a_different_secret_key
    JWT_EXPIRES_IN=30d
    OPENAI_API_KEY=your_openai_api_key
+   CLIENT_URL=http://localhost:5173
+   # Needed for property image uploads
+   AWS_ACCESS_KEY_ID=your_aws_access_key_id
+   AWS_SECRET_ACCESS_KEY=your_aws_secret_access_key
+   AWS_REGION=us-east-1
+   AWS_S3_BUCKET=your_bucket_name
    ```
 
 4. Database Seeding (Optional but recommended):
