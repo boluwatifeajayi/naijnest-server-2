@@ -4,6 +4,15 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { apiResponse } from '../utils/apiResponse';
 import { uploadFile, deleteMultipleFiles, extractKeyFromUrl } from '../services/s3.service';
 
+// What an agent may set. agentId, verified, viewsCount, savedBy and the AI fairness fields are the server's
+const EDITABLE_FIELDS = [
+    'title', 'description', 'type', 'listingType', 'price', 'pricePeriod', 'bedrooms', 'bathrooms', 'toilets',
+    'sizeSqm', 'state', 'city', 'area', 'address', 'landmark', 'coordinates', 'amenities', 'images', 'available'
+];
+
+const pickEditable = (body: any = {}) =>
+    Object.fromEntries(Object.entries(body).filter(([field]) => EDITABLE_FIELDS.includes(field)));
+
 export const getProperties = asyncHandler(async (req: Request, res: Response) => {
     const { city, area, type, listingType, minPrice, maxPrice, bedrooms, amenities, available, page = '1', limit = '12' } = req.query;
 
@@ -71,7 +80,7 @@ export const getProperty = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const createProperty = asyncHandler(async (req: Request, res: Response) => {
-    const data = { ...req.body, agentId: req.user?.id };
+    const data = { ...pickEditable(req.body), agentId: req.user?.id };
     const property = await Property.create(data);
     apiResponse({ res, status: 201, message: 'Property created successfully', data: property });
 });
@@ -116,7 +125,7 @@ export const updateProperty = asyncHandler(async (req: Request, res: Response) =
         return apiResponse({ res, status: 403, success: false, message: 'Not authorized to update this property' });
     }
 
-    property = await Property.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    property = await Property.findByIdAndUpdate(req.params.id, { $set: pickEditable(req.body) }, { new: true, runValidators: true });
     apiResponse({ res, message: 'Property updated successfully', data: property });
 });
 
@@ -132,7 +141,10 @@ export const deleteProperty = asyncHandler(async (req: Request, res: Response) =
     }
 
     if (property.images && property.images.length > 0) {
-        const keys = property.images.map(url => extractKeyFromUrl(url));
+        // Agents can edit image URLs, so only delete files that were uploaded to this listing
+        const keys = property.images
+            .map(url => extractKeyFromUrl(url))
+            .filter(key => key.startsWith(`properties/${property.id}/`));
         await deleteMultipleFiles(keys).catch(err => console.error('S3 Delete Error:', err));
     }
 
