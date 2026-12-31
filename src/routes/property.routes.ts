@@ -14,6 +14,7 @@ import {
 } from '../controllers/property.controller';
 import { protect, restrictToAgent } from '../middleware/auth.middleware';
 import { upload } from '../middleware/upload.middleware';
+import { validate } from '../middleware/validate.middleware';
 
 const router = Router();
 
@@ -37,6 +38,7 @@ router.post(
         body('city', 'City is required').not().isEmpty(),
         body('area', 'Area is required').not().isEmpty(),
     ],
+    validate,
     createProperty
 );
 

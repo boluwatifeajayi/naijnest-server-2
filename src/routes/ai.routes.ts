@@ -3,6 +3,7 @@ import { body } from 'express-validator';
 import { aiSearch, priceCheck, generatePropertyDescription, neighborhoodInsight, recommendAreas, listingPriceInsight, propertyAnalysis } from '../controllers/ai.controller';
 import { protect, optionalAuth } from '../middleware/auth.middleware';
 import { aiRateLimiter } from '../middleware/rateLimit.middleware';
+import { validate } from '../middleware/validate.middleware';
 
 const router = Router();
 
@@ -19,6 +20,7 @@ router.post(
         body('price', 'Price is required and must be a number').isNumeric(),
         body('listingType', 'Valid listing type is required').isIn(['rent', 'sale', 'shortlet']),
     ],
+    validate,
     priceCheck
 );
 
