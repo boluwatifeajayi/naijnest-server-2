@@ -1,3 +1,5 @@
+import { escapeRegex, exactMatch } from './exactMatch';
+
 export interface SearchFilters {
     listingType?: 'rent' | 'sale' | 'shortlet' | null;
     propertyType?: 'flat' | 'duplex' | 'bungalow' | 'land' | 'commercial' | 'selfcon' | null;
@@ -29,17 +31,18 @@ export const buildPropertyQuery = (filters: SearchFilters, additionalQuery: any 
         if (filters.minPrice) query.price.$gte = filters.minPrice;
     }
 
-    if (filters.city) query.city = { $regex: new RegExp(`^${filters.city}$`, 'i') };
+    if (filters.city) query.city = { $regex: exactMatch(filters.city) };
     if (filters.area) {
+        const area = escapeRegex(filters.area);
         query.$or = [
-            { area: { $regex: filters.area, $options: 'i' } },
-            { address: { $regex: filters.area, $options: 'i' } },
-            { landmark: { $regex: filters.area, $options: 'i' } },
-            { city: { $regex: filters.area, $options: 'i' } }
+            { area: { $regex: area, $options: 'i' } },
+            { address: { $regex: area, $options: 'i' } },
+            { landmark: { $regex: area, $options: 'i' } },
+            { city: { $regex: area, $options: 'i' } }
         ];
     }
     if (filters.amenities && filters.amenities.length > 0) {
-        query.amenities = { $all: filters.amenities.map(a => new RegExp(a, 'i')) };
+        query.amenities = { $all: filters.amenities.map(a => new RegExp(escapeRegex(a), 'i')) };
     }
 
     return query;

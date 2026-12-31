@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { Property } from '../models/Property';
 import { asyncHandler } from '../utils/asyncHandler';
 import { apiResponse } from '../utils/apiResponse';
+import { escapeRegex, exactMatch } from '../utils/exactMatch';
 import { uploadFile, deleteMultipleFiles, extractKeyFromUrl } from '../services/s3.service';
 
 // What an agent may set. agentId, verified, viewsCount, savedBy and the AI fairness fields are the server's
@@ -17,8 +18,8 @@ export const getProperties = asyncHandler(async (req: Request, res: Response) =>
     const { city, area, type, listingType, minPrice, maxPrice, bedrooms, amenities, available, page = '1', limit = '12' } = req.query;
 
     const query: any = {};
-    if (city) query.city = { $regex: new RegExp(`^${city}$`, 'i') };
-    if (area) query.area = { $regex: new RegExp(`^${area}$`, 'i') };
+    if (city) query.city = { $regex: exactMatch(city) };
+    if (area) query.area = { $regex: exactMatch(area) };
     if (type) query.type = type;
     if (listingType) query.listingType = listingType;
     if (bedrooms) query.bedrooms = Number(bedrooms);
@@ -32,7 +33,7 @@ export const getProperties = asyncHandler(async (req: Request, res: Response) =>
 
     if (amenities) {
         const amenitiesList = (amenities as string).split(',');
-        query.amenities = { $all: amenitiesList.map(a => new RegExp(a.trim(), 'i')) };
+        query.amenities = { $all: amenitiesList.map(a => new RegExp(escapeRegex(a.trim()), 'i')) };
     }
 
     const pageNum = parseInt(page as string, 10);
